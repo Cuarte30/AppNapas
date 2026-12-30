@@ -95,6 +95,12 @@ class MedicionCreate(BaseModel):
     cargado_por: Optional[str] = ""
 
 
+class MedicionUpdate(BaseModel):
+    fecha_medicion: str
+    prof_napa_m: float
+    ce_dsm: Optional[float] = None
+
+
 def generar_overlay_base64(modelo) -> str:
     z_prof = modelo["profundidad_m"]
     dists = modelo["dist_min_m"]
@@ -252,7 +258,7 @@ def historial_freatimetro(fid: int):
     with engine.connect() as conn:
         df = pd.read_sql(
             text("""
-                SELECT fecha_medicion, prof_napa_m, ce_dsm, cargado_por
+                SELECT id, fecha_medicion, prof_napa_m, ce_dsm, cargado_por
                 FROM mediciones_napa
                 WHERE freatimetro_id = :fid
                 ORDER BY fecha_medicion ASC
@@ -263,6 +269,7 @@ def historial_freatimetro(fid: int):
     registros = []
     for _, r in df.iterrows():
         registros.append({
+            "id": int(r["id"]),
             "fecha": str(r["fecha_medicion"])[:10],
             "prof_napa_m": round(float(r["prof_napa_m"]), 2),
             "ce_dsm": round(float(r["ce_dsm"]), 2) if pd.notna(r["ce_dsm"]) else None,
@@ -345,4 +352,26 @@ def agregar_medicion(data: MedicionCreate):
             {"fid": data.freatimetro_id, "fecha": fecha, "prof": data.prof_napa_m,
              "ce": data.ce_dsm, "autor": data.cargado_por},
         )
+    return {"ok": True}
+
+
+@app.put("/api/mediciones/{mid}")
+def editar_medicion(mid: int, data: MedicionUpdate):
+    fecha = datetime.fromisoformat(f"{data.fecha_medicion[:10]}T12:00:00")
+    with engine.begin() as conn:
+        conn.execute(
+            text("""
+                UPDATE mediciones_napa
+                SET fecha_medicion = :fecha, prof_napa_m = :prof, ce_dsm = :ce
+                WHERE id = :mid
+            """),
+            {"fecha": fecha, "prof": data.prof_napa_m, "ce": data.ce_dsm, "mid": mid},
+        )
+    return {"ok": True}
+
+
+@app.delete("/api/mediciones/{mid}")
+def borrar_medicion(mid: int):
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM mediciones_napa WHERE id = :mid"), {"mid": mid})
     return {"ok": True}
