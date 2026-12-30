@@ -208,19 +208,20 @@
   ).addTo(map);
 
   // Localidades de referencia en el radio de 40 km
-  const localidades = [
+    const localidades = [
     { nombre: "Noetinger", lat: -32.3694, lon: -62.3236, principal: true },
-    { nombre: "Chilibroste", lat: -32.4950, lon: -62.4820 },
-    { nombre: "San Antonio de Litín", lat: -32.2150, lon: -62.6330 },
-    { nombre: "Cintra", lat: -32.2920, lon: -62.6260 },
-    { nombre: "Saira", lat: -32.5170, lon: -62.0830 },
-    { nombre: "Bouquet", lat: -32.3710, lon: -61.9110 },
-    { nombre: "Leones", lat: -32.6600, lon: -62.2960 },
-    { nombre: "Marcos Juárez", lat: -32.6970, lon: -62.1060 },
-    { nombre: "Bell Ville", lat: -32.6250, lon: -62.6880 },
-    { nombre: "Piamonte", lat: -32.1640, lon: -62.0080 },
-    { nombre: "El Fortín", lat: -31.9810, lon: -62.3090 },
+    { nombre: "Chilibroste", lat: -32.3708, lon: -62.4567 },
+    { nombre: "Cintra", lat: -32.2925, lon: -62.6258 },
+    { nombre: "San Antonio de Litín", lat: -32.2153, lon: -62.6331 },
+    { nombre: "Saira", lat: -32.3653, lon: -62.1264 },
+    { nombre: "Bouquet", lat: -32.3714, lon: -61.9114 },
+    { nombre: "Leones", lat: -32.6606, lon: -62.2964 },
+    { nombre: "Marcos Juárez", lat: -32.6975, lon: -62.1061 },
+    { nombre: "Bell Ville", lat: -32.6253, lon: -62.6881 },
+    { nombre: "Piamonte", lat: -32.1642, lon: -62.0081 },
+    { nombre: "El Fortín", lat: -31.9811, lon: -62.3094 },
   ];
+
 
   localidades.forEach(loc => {
     const cls = loc.principal ? 'etiqueta-principal' : 'etiqueta-localidad';
