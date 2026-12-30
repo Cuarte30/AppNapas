@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+sqlalchemy
+psycopg2-binary
+numpy
+pandas
+geopandas
+shapely
+scipy
+rasterio
+pyproj
+pillow

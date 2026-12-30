@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitor de Napas - Zona Noetinger</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Arial, sans-serif; }
+    body { display: flex; flex-direction: column; height: 100vh; background: #0f172a; color: #f8fafc; overflow: hidden; }
+    header {
+      background: #1e293b; padding: 10px 16px; display: flex; justify-content: space-between;
+      align-items: center; border-bottom: 1px solid #334155; z-index: 1000; gap: 8px;
+    }
+    header h1 { font-size: 16px; font-weight: 600; }
+    .header-actions { display: flex; gap: 8px; }
+    .btn {
+      padding: 7px 12px; border: none; border-radius: 6px; cursor: pointer;
+      font-weight: 600; font-size: 12.5px; transition: 0.15s;
+    }
+    .btn-primary { background: #10b981; color: #052e16; }
+    .btn-active { background: #f59e0b; color: #111827; }
+    .btn-danger { background: #ef4444; color: white; }
+    .btn-secondary { background: #475569; color: white; }
+    .btn-info { background: #38bdf8; color: #082f49; }
+
+    #layout { display: flex; flex: 1; position: relative; overflow: hidden; }
+    #sidebar {
+      width: 270px; background: #111827; border-right: 1px solid #334155;
+      padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+    }
+    #sidebar.oculto { display: none; }
+    .resumen-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; text-align: center; }
+    .kpi { background: #1e293b; padding: 8px 4px; border-radius: 6px; border: 1px solid #334155; }
+    .kpi b { display: block; font-size: 16px; }
+    .kpi span { font-size: 10px; color: #94a3b8; }
+    .lista-item {
+      background: #1e293b; padding: 8px 10px; border-radius: 6px; border-left: 4px solid #64748b;
+      cursor: pointer; font-size: 12px; transition: 0.15s;
+    }
+    .lista-item:hover { background: #273549; }
+    .lista-item b { display: block; font-size: 12.5px; }
+    #map { flex: 1; width: 100%; }
+
+    #banner-alta {
+      display: none; background: #f59e0b; color: #111827; text-align: center;
+      padding: 6px; font-weight: 600; font-size: 13px;
+    }
+
+    .etiqueta-localidad {
+      background: rgba(15, 23, 42, 0.72); color: #f8fafc; border: 1px solid rgba(255,255,255,0.28);
+      padding: 1px 5px; border-radius: 4px; font-size: 11px; font-weight: 600;
+      white-space: nowrap; text-shadow: 0 1px 2px #000;
+    }
+    .etiqueta-principal {
+      background: rgba(16, 185, 129, 0.85); color: #052e16; border: 1px solid #fff;
+      font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 5px;
+    }
+
+    .modal-bg {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.68);
+      z-index: 2000; align-items: center; justify-content: center;
+    }
+    .modal {
+      background: #1e293b; padding: 18px; border-radius: 10px; width: 92%; max-width: 420px;
+      border: 1px solid #334155; box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+    }
+    .modal-ancho { max-width: 580px; }
+    .modal h2 { font-size: 15px; margin-bottom: 10px; color: #38bdf8; }
+    .field { margin-bottom: 9px; }
+    .field label { display: block; font-size: 12px; color: #cbd5e1; margin-bottom: 3px; }
+    .field input, .field select {
+      width: 100%; padding: 7px; border-radius: 6px; border: 1px solid #475569;
+      background: #0f172a; color: white; font-size: 13px;
+    }
+    .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+
+    .leyenda {
+      position: fixed; bottom: 18px; right: 15px; z-index: 900;
+      background: rgba(15, 23, 42, 0.9); padding: 10px 12px; border-radius: 8px;
+      font-size: 11.5px; border: 1px solid #334155; line-height: 1.5;
+    }
+    .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+    .sq { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>💧 Red de Freatímetros — Zona Noetinger (40 km)</h1>
+  <div class="header-actions">
+    <button class="btn btn-secondary" onclick="document.getElementById('sidebar').classList.toggle('oculto')">Estado / Vencidos</button>
+    <button id="btn-modo-alta" class="btn btn-primary" onclick="toggleModoAlta()">+ Nuevo Freatímetro</button>
+  </div>
+</header>
+<div id="banner-alta">📍 Hacé clic en cualquier punto del mapa para ubicar el nuevo freatímetro</div>
+
+<div id="layout">
+  <aside id="sidebar">
+    <div style="font-size:13px; font-weight:600; color:#e2e8f0;">Resumen de Compromiso</div>
+    <div class="resumen-grid">
+      <div class="kpi"><b id="kpi-frescos" style="color:#00E676;">0</b><span>≤ 7 días</span></div>
+      <div class="kpi"><b id="kpi-atencion" style="color:#FFEA00;">0</b><span>8–14 d</span></div>
+      <div class="kpi"><b id="kpi-vencidos" style="color:#f87171;">0</b><span>Vencidos</span></div>
+    </div>
+    <div style="font-size:12px; color:#94a3b8; margin-top:4px;">Tocá un pozo para centrarlo en el mapa:</div>
+    <div id="lista-freatimetros" style="display:flex; flex-direction:column; gap:6px;"></div>
+  </aside>
+
+  <div id="map"></div>
+</div>
+
+<div class="leyenda">
+  <b>Profundidad de Napa</b><br>
+  <span class="sq" style="background:#e53935;"></span> &lt; 1,0 m (Riesgo crítico)<br>
+  <span class="sq" style="background:#fbc02d;"></span> 1,0 – 1,8 m (Atención)<br>
+  <span class="sq" style="background:#43a047;"></span> 1,8 – 3,0 m (Óptimo)<br>
+  <span class="sq" style="background:#1e88e5;"></span> &gt; 3,0 m (Desconectada)<br>
+  <hr style="margin:5px 0; border-color:#334155;">
+  <span class="dot" style="border:2px solid #00E676;"></span> Activo (≤ 7 d)<br>
+  <span class="dot" style="border:2px solid #FFEA00;"></span> Por vencer (8–14 d)<br>
+  <span class="dot" style="background:#64748b;"></span> Vencido (&gt; 14 d)
+</div>
+
+<!-- MODAL NUEVO FREATÍMETRO -->
+<div id="modal-nuevo" class="modal-bg">
+  <div class="modal">
+    <h2>Nuevo Freatímetro</h2>
+    <input type="hidden" id="n-lat" /><input type="hidden" id="n-lon" />
+    <div class="field"><label>Nombre / Referencia *</label><input id="n-nombre" placeholder="Ej: Lote 4 - Camino Chilibroste" /></div>
+    <div class="field"><label>Establecimiento / Productor</label><input id="n-est" placeholder="Opcional" /></div>
+    <div class="field"><label>Ambiente</label><select id="n-amb"><option>Loma</option><option selected>Media loma</option><option>Bajo</option></select></div>
+    <div class="field"><label>Elevación terreno (m.s.n.m. - auto DEM, editable)</label><input id="n-elev" type="number" step="0.01" /></div>
+    <hr style="margin:8px 0; border-color:#334155;">
+    <div class="field"><label>Primera lectura — Profundidad napa (m)</label><input id="n-prof" type="number" step="0.01" placeholder="Ej: 1.45" /></div>
+    <div class="field"><label>Salinidad CE (dS/m) (opcional)</label><input id="n-ce" type="number" step="0.01" placeholder="Vacío si no se midió" /></div>
+    <div class="field"><label>Medido por</label><input id="n-autor" placeholder="Tu nombre" /></div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="cerrarModales()">Cancelar</button>
+      <button class="btn btn-primary" onclick="guardarNuevoFreatimetro()">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL CARGAR MEDICIÓN -->
+<div id="modal-medicion" class="modal-bg">
+  <div class="modal">
+    <h2 id="m-titulo">Cargar Lectura</h2>
+    <input type="hidden" id="m-fid" />
+    <div class="field"><label>Profundidad de napa (m) *</label><input id="m-prof" type="number" step="0.01" placeholder="Ej: 1.30" /></div>
+    <div class="field"><label>Salinidad CE (dS/m) (opcional)</label><input id="m-ce" type="number" step="0.01" /></div>
+    <div class="field"><label>Medido por</label><input id="m-autor" /></div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="cerrarModales()">Cancelar</button>
+      <button class="btn btn-primary" onclick="guardarMedicion()">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL EDITAR -->
+<div id="modal-editar" class="modal-bg">
+  <div class="modal">
+    <h2>Editar Freatímetro</h2>
+    <input type="hidden" id="e-fid" />
+    <div class="field"><label>Nombre *</label><input id="e-nombre" /></div>
+    <div class="field"><label>Establecimiento</label><input id="e-est" /></div>
+    <div class="field"><label>Ambiente</label><select id="e-amb"><option>Loma</option><option>Media loma</option><option>Bajo</option></select></div>
+    <div class="field"><label>Elevación terreno (m.s.n.m.)</label><input id="e-elev" type="number" step="0.01" /></div>
+    <div class="modal-actions" style="justify-content:space-between;">
+      <button class="btn btn-danger" onclick="borrarFreatimetro()">Eliminar</button>
+      <div>
+        <button class="btn btn-secondary" onclick="cerrarModales()">Cancelar</button>
+        <button class="btn btn-primary" onclick="guardarEdicion()">Actualizar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL HISTORIAL -->
+<div id="modal-historial" class="modal-bg">
+  <div class="modal modal-ancho">
+    <h2 id="h-titulo">Evolución Histórica</h2>
+    <canvas id="grafico-napa" height="190"></canvas>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="cerrarModales()">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  const satelite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri' });
+  const vial = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { attribution: 'CartoDB' });
+
+  const map = L.map('map', { center: [-32.3694, -62.3236], zoom: 10, layers: [satelite] });
+
+  const capaLocalidades = L.layerGroup().addTo(map);
+  const capaCanales = L.layerGroup().addTo(map);
+  const capaRadio = L.layerGroup().addTo(map);
+  const capaOverlay = L.layerGroup().addTo(map);
+  const capaFlechas = L.layerGroup().addTo(map);
+  const capaPuntos = L.layerGroup().addTo(map);
+
+  L.control.layers(
+    { "Satélite": satelite, "Mapa Vial": vial },
+    { "Localidades": capaLocalidades, "Canales (IDECOR)": capaCanales, "Mapa de Calor": capaOverlay, "Flujo Subterráneo": capaFlechas }
+  ).addTo(map);
+
+  // Localidades de referencia en el radio de 40 km
+  const localidades = [
+    { nombre: "Noetinger", lat: -32.3694, lon: -62.3236, principal: true },
+    { nombre: "Chilibroste", lat: -32.4950, lon: -62.4820 },
+    { nombre: "San Antonio de Litín", lat: -32.2150, lon: -62.6330 },
+    { nombre: "Cintra", lat: -32.2920, lon: -62.6260 },
+    { nombre: "Saira", lat: -32.5170, lon: -62.0830 },
+    { nombre: "Bouquet", lat: -32.3710, lon: -61.9110 },
+    { nombre: "Leones", lat: -32.6600, lon: -62.2960 },
+    { nombre: "Marcos Juárez", lat: -32.6970, lon: -62.1060 },
+    { nombre: "Bell Ville", lat: -32.6250, lon: -62.6880 },
+    { nombre: "Piamonte", lat: -32.1640, lon: -62.0080 },
+    { nombre: "El Fortín", lat: -31.9810, lon: -62.3090 },
+  ];
+
+  localidades.forEach(loc => {
+    const cls = loc.principal ? 'etiqueta-principal' : 'etiqueta-localidad';
+    const icon = L.divIcon({
+      className: '',
+      html: `<div class="${cls}">${loc.nombre}</div>`,
+      iconSize: null,
+      iconAnchor: [35, 10]
+    });
+    L.marker([loc.lat, loc.lon], { icon, interactive: false }).addTo(capaLocalidades);
+  });
+
+  // Cargar canales de IDECOR si existe canales_idecor.geojson
+  fetch('/api/canales').then(r => r.json()).then(geo => {
+    if (geo.features && geo.features.length > 0) {
+      L.geoJSON(geo, { style: { color: '#38bdf8', weight: 2, opacity: 0.85 } }).addTo(capaCanales);
+    }
+  }).catch(() => {});
+
+  let modoAlta = false;
+  let puntosCache = {};
+  let chartInstance = null;
+
+  function toggleModoAlta() {
+    modoAlta = !modoAlta;
+    const btn = document.getElementById('btn-modo-alta');
+    const banner = document.getElementById('banner-alta');
+    if (modoAlta) {
+      btn.textContent = 'Cancelar Alta';
+      btn.className = 'btn btn-active';
+      banner.style.display = 'block';
+      map.getContainer().style.cursor = 'crosshair';
+    } else {
+      btn.textContent = '+ Nuevo Freatímetro';
+      btn.className = 'btn btn-primary';
+      banner.style.display = 'none';
+      map.getContainer().style.cursor = '';
+    }
+  }
+
+  function cerrarModales() {
+    document.querySelectorAll('.modal-bg').forEach(m => m.style.display = 'none');
+  }
+
+  map.on('click', async (e) => {
+    if (!modoAlta) return;
+    const { lat, lng } = e.latlng;
+    toggleModoAlta();
+
+    document.getElementById('n-lat').value = lat.toFixed(6);
+    document.getElementById('n-lon').value = lng.toFixed(6);
+    document.getElementById('n-nombre').value = '';
+    document.getElementById('n-est').value = '';
+    document.getElementById('n-prof').value = '';
+    document.getElementById('n-ce').value = '';
+    document.getElementById('n-elev').value = '';
+    document.getElementById('n-elev').placeholder = 'Leyendo DEM...';
+    document.getElementById('modal-nuevo').style.display = 'flex';
+
+    try {
+      const res = await fetch(`/api/dem-elevacion?lat=${lat}&lon=${lng}`);
+      const data = await res.json();
+      document.getElementById('n-elev').value = data.elevacion_m;
+    } catch (err) {
+      document.getElementById('n-elev').placeholder = 'Ingresá manualmente (m.s.n.m.)';
+    }
+  });
+
+  async function guardarNuevoFreatimetro() {
+    const nombre = document.getElementById('n-nombre').value.trim();
+    if (!nombre) return alert('Ingresá un nombre para el freatímetro');
+    const elevVal = document.getElementById('n-elev').value;
+    const profVal = document.getElementById('n-prof').value;
+    const ceVal = document.getElementById('n-ce').value;
+
+    const res = await fetch('/api/freatimetros', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        nombre,
+        establecimiento: document.getElementById('n-est').value.trim(),
+        ambiente: document.getElementById('n-amb').value,
+        lat: parseFloat(document.getElementById('n-lat').value),
+        lon: parseFloat(document.getElementById('n-lon').value),
+        elevacion_m: elevVal ? parseFloat(elevVal) : null,
+        prof_napa_m: profVal ? parseFloat(profVal) : null,
+        ce_dsm: ceVal ? parseFloat(ceVal) : null,
+        cargado_por: document.getElementById('n-autor').value.trim(),
+      })
+    });
+    if (!res.ok) return alert('Error al guardar: ' + await res.text());
+    cerrarModales();
+    cargarMapa();
+  }
+
+  function abrirModalMedicion(id) {
+    const p = puntosCache[id];
+    document.getElementById('m-fid').value = id;
+    document.getElementById('m-titulo').textContent = `Nueva Lectura — ${p.nombre}`;
+    document.getElementById('m-prof').value = '';
+    document.getElementById('m-ce').value = '';
+    document.getElementById('modal-medicion').style.display = 'flex';
+  }
+
+  async function guardarMedicion() {
+    const prof = document.getElementById('m-prof').value;
+    if (!prof) return alert('Ingresá la profundidad de la napa en metros');
+    const ce = document.getElementById('m-ce').value;
+
+    const res = await fetch('/api/mediciones', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        freatimetro_id: parseInt(document.getElementById('m-fid').value),
+        prof_napa_m: parseFloat(prof),
+        ce_dsm: ce ? parseFloat(ce) : null,
+        cargado_por: document.getElementById('m-autor').value.trim(),
+      })
+    });
+    if (!res.ok) return alert('Error al guardar lectura');
+    cerrarModales();
+    cargarMapa();
+  }
+
+  function abrirModalEditar(id) {
+    const p = puntosCache[id];
+    document.getElementById('e-fid').value = id;
+    document.getElementById('e-nombre').value = p.nombre;
+    document.getElementById('e-est').value = p.establecimiento;
+    document.getElementById('e-amb').value = p.ambiente;
+    document.getElementById('e-elev').value = p.elevacion_m;
+    document.getElementById('modal-editar').style.display = 'flex';
+  }
+
+  async function guardarEdicion() {
+    const id = document.getElementById('e-fid').value;
+    await fetch(`/api/freatimetros/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        nombre: document.getElementById('e-nombre').value.trim(),
+        establecimiento: document.getElementById('e-est').value.trim(),
+        ambiente: document.getElementById('e-amb').value,
+        elevacion_m: parseFloat(document.getElementById('e-elev').value),
+      })
+    });
+    cerrarModales();
+    cargarMapa();
+  }
+
+  async function borrarFreatimetro() {
+    if (!confirm('¿Eliminar este freatímetro y todo su historial?')) return;
+    const id = document.getElementById('e-fid').value;
+    await fetch(`/api/freatimetros/${id}`, { method: 'DELETE' });
+    cerrarModales();
+    cargarMapa();
+  }
+
+  async function verHistorial(id) {
+    const p = puntosCache[id];
+    document.getElementById('h-titulo').textContent = `Historial — ${p.nombre}`;
+    const res = await fetch(`/api/freatimetros/${id}/historial`);
+    const data = await res.json();
+    const h = data.historial || [];
+
+    const labels = h.map(r => r.fecha);
+    const profs = h.map(r => r.prof_napa_m);
+    const ces = h.map(r => r.ce_dsm);
+
+    if (chartInstance) chartInstance.destroy();
+    const ctx = document.getElementById('grafico-napa').getContext('2d');
+    chartInstance = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [
+          {
+            label: 'Profundidad (m)',
+            data: profs,
+            borderColor: '#38bdf8',
+            backgroundColor: 'rgba(56,189,248,0.18)',
+            yAxisID: 'y',
+            tension: 0.25,
+            fill: true
+          },
+          {
+            label: 'Salinidad CE (dS/m)',
+            data: ces,
+            borderColor: '#f59e0b',
+            yAxisID: 'y1',
+            tension: 0.25,
+            spanGaps: true
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        plugins: { legend: { labels: { color: '#f1f5f9' } } },
+        scales: {
+          x: { ticks: { color: '#cbd5e1' } },
+          y: {
+            reverse: true,
+            title: { display: true, text: 'Profundidad (m)', color: '#38bdf8' },
+            ticks: { color: '#38bdf8' }
+          },
+          y1: {
+            position: 'right',
+            title: { display: true, text: 'CE (dS/m)', color: '#f59e0b' },
+            ticks: { color: '#f59e0b' },
+            grid: { drawOnChartArea: false }
+          }
+        }
+      }
+    });
+    document.getElementById('modal-historial').style.display = 'flex';
+  }
+
+  async function cargarMapa() {
+    const res = await fetch('/api/datos-mapa');
+    const data = await res.json();
+
+    capaRadio.clearLayers();
+    capaOverlay.clearLayers();
+    capaFlechas.clearLayers();
+    capaPuntos.clearLayers();
+    puntosCache = {};
+
+    L.circle(data.centro, {
+      radius: data.radio_km * 1000,
+      color: '#ffffff', weight: 1.5, dashArray: '6,6', fill: false
+    }).addTo(capaRadio);
+
+    if (data.overlay) {
+      L.imageOverlay(data.overlay.imagen, data.overlay.bounds, { opacity: 0.92 }).addTo(capaOverlay);
+    }
+
+    data.flechas.forEach(f => {
+      const icon = L.divIcon({
+        className: '', iconSize: [22, 22], iconAnchor: [11, 11],
+        html: `<div style="transform: rotate(${-f.angulo}deg); width:22px; height:22px; display:flex; align-items:center; justify-content:center;">
+          <svg viewBox="0 0 24 24" width="22" height="22" style="filter: drop-shadow(0 0 2px rgba(0,0,0,0.85));">
+            <line x1="3" y1="12" x2="18" y2="12" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+            <polyline points="13,7 19,12 13,17" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg></div>`
+      });
+      L.marker([f.lat, f.lon], { icon, interactive: false }).addTo(capaFlechas);
+    });
+
+    let frescos = 0, atencion = 0, vencidos = 0;
+    const listaEl = document.getElementById('lista-freatimetros');
+    listaEl.innerHTML = '';
+
+    // Ordenar: primero vencidos / sin datos para priorizar recorrida
+    const ordenados = [...data.puntos].sort((a, b) => (b.dias_antiguedad ?? 999) - (a.dias_antiguedad ?? 999));
+
+    ordenados.forEach(p => {
+      puntosCache[p.id] = p;
+      let colorBorde = '#94a3b8', fillColor = '#475569', fillOpacity = 0.65, badge = 'Sin mediciones';
+
+      if (p.estado === 'activo') {
+        if (p.dias_antiguedad <= 7) { colorBorde = '#00E676'; frescos++; }
+        else { colorBorde = '#FFEA00'; atencion++; }
+        fillColor = '#0f172a'; fillOpacity = 0.9;
+        badge = `Activo (hace ${p.dias_antiguedad} d)`;
+      } else {
+        vencidos++;
+        badge = p.estado === 'vencido' ? `Vencido (hace ${p.dias_antiguedad} d)` : 'Sin lecturas';
+      }
+
+      const item = document.createElement('div');
+      item.className = 'lista-item';
+      item.style.borderLeftColor = colorBorde;
+      item.innerHTML = `<b>${p.nombre}</b>${p.prof_napa_m !== null ? p.prof_napa_m + ' m · ' : ''}${badge}`;
+      item.onclick = () => map.flyTo([p.lat, p.lon], 13);
+      listaEl.appendChild(item);
+
+      const infoMed = p.prof_napa_m !== null
+        ? `<b>Profundidad:</b> ${p.prof_napa_m} m<br>
+           <b>Cota piezo.:</b> ${p.cota_piezometrica_m} m.s.n.m.<br>
+           <b>Salinidad CE:</b> ${p.ce_dsm !== null ? p.ce_dsm + ' dS/m' : 'Sin dato'}<br>`
+        : `<i>Todavía sin lecturas cargadas.</i><br>`;
+
+      const popup = `
+        <div style="font-size:12.5px; min-width:210px; color:#0f172a;">
+          <b style="font-size:14px;">${p.nombre}</b><br>
+          <span style="color:#475569;">${p.establecimiento ? p.establecimiento + ' · ' : ''}${p.ambiente}</span><br>
+          <span style="font-weight:bold; color:${p.estado === 'activo' ? '#15803d' : '#b91c1c'};">● ${badge}</span>
+          <hr style="margin:6px 0;">
+          <b>Elevación terreno:</b> ${p.elevacion_m} m.s.n.m.<br>
+          ${infoMed}
+          <div style="margin-top:8px; display:flex; gap:5px;">
+            <button onclick="abrirModalMedicion(${p.id})" style="flex:1; padding:5px; background:#10b981; border:none; border-radius:4px; font-weight:bold; cursor:pointer;">+ Lectura</button>
+            <button onclick="verHistorial(${p.id})" style="padding:5px 7px; background:#38bdf8; border:none; border-radius:4px; font-weight:bold; cursor:pointer;">Gráfico</button>
+            <button onclick="abrirModalEditar(${p.id})" style="padding:5px 7px; background:#cbd5e1; border:none; border-radius:4px; cursor:pointer;">Editar</button>
+          </div>
+        </div>
+      `;
+
+      L.circleMarker([p.lat, p.lon], {
+        radius: 8, color: colorBorde, weight: 3, fillColor, fillOpacity
+      }).bindPopup(popup).addTo(capaPuntos);
+    });
+
+    document.getElementById('kpi-frescos').textContent = frescos;
+    document.getElementById('kpi-atencion').textContent = atencion;
+    document.getElementById('kpi-vencidos').textContent = vencidos;
+  }
+
+  cargarMapa();
+</script>
+</body>
+</html>
