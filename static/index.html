@@ -148,9 +148,22 @@
   <div class="modal">
     <h2 id="m-titulo">Cargar Lectura</h2>
     <input type="hidden" id="m-fid" />
-    <div class="field"><label>Profundidad de napa (m) *</label><input id="m-prof" type="number" step="0.01" placeholder="Ej: 1.30" /></div>
-    <div class="field"><label>Salinidad CE (dS/m) (opcional)</label><input id="m-ce" type="number" step="0.01" /></div>
-    <div class="field"><label>Medido por</label><input id="m-autor" /></div>
+    <div class="field">
+      <label>Fecha de medición *</label>
+      <input id="m-fecha" type="date" />
+    </div>
+    <div class="field">
+      <label>Profundidad de napa (m) *</label>
+      <input id="m-prof" type="number" step="0.01" placeholder="Ej: 1.30" />
+    </div>
+    <div class="field">
+      <label>Salinidad CE (dS/m) (opcional)</label>
+      <input id="m-ce" type="number" step="0.01" />
+    </div>
+    <div class="field">
+      <label>Medido por</label>
+      <input id="m-autor" />
+    </div>
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="cerrarModales()">Cancelar</button>
       <button class="btn btn-primary" onclick="guardarMedicion()">Guardar</button>
@@ -207,8 +220,8 @@
     { "Localidades": capaLocalidades, "Canales (IDECOR)": capaCanales, "Mapa de Calor": capaOverlay, "Flujo Subterráneo": capaFlechas }
   ).addTo(map);
 
-  // Localidades de referencia en el radio de 40 km
-    const localidades = [
+  // Localidades corregidas sobre la línea de la Ruta Provincial 2 y alrededores
+const localidades = [
     { nombre: "Noetinger", lat: -32.3694, lon: -62.3236, principal: true },
     { nombre: "Chilibroste", lat: -32.331779, lon: -62.512312 },
     { nombre: "Cintra", lat: -32.2925, lon: -62.6258 },
@@ -221,7 +234,6 @@
     { nombre: "Piamonte", lat: -32.143966, lon: -61.980540 },
     { nombre: "El Fortín", lat: -31.9811, lon: -62.3094 },
   ];
-
 
   localidades.forEach(loc => {
     const cls = loc.principal ? 'etiqueta-principal' : 'etiqueta-localidad';
@@ -321,6 +333,11 @@
     const p = puntosCache[id];
     document.getElementById('m-fid').value = id;
     document.getElementById('m-titulo').textContent = `Nueva Lectura — ${p.nombre}`;
+    const hoy = new Date();
+    const yyyy = hoy.getFullYear();
+    const mm = String(hoy.getMonth() + 1).padStart(2, '0');
+    const dd = String(hoy.getDate()).padStart(2, '0');
+    document.getElementById('m-fecha').value = `${yyyy}-${mm}-${dd}`;
     document.getElementById('m-prof').value = '';
     document.getElementById('m-ce').value = '';
     document.getElementById('modal-medicion').style.display = 'flex';
@@ -329,6 +346,8 @@
   async function guardarMedicion() {
     const prof = document.getElementById('m-prof').value;
     if (!prof) return alert('Ingresá la profundidad de la napa en metros');
+    const fecha = document.getElementById('m-fecha').value;
+    if (!fecha) return alert('Seleccioná la fecha de la medición');
     const ce = document.getElementById('m-ce').value;
 
     const res = await fetch('/api/mediciones', {
@@ -338,6 +357,7 @@
         freatimetro_id: parseInt(document.getElementById('m-fid').value),
         prof_napa_m: parseFloat(prof),
         ce_dsm: ce ? parseFloat(ce) : null,
+        fecha_medicion: `${fecha}T12:00:00`,
         cargado_por: document.getElementById('m-autor').value.trim(),
       })
     });
@@ -474,7 +494,6 @@
     const listaEl = document.getElementById('lista-freatimetros');
     listaEl.innerHTML = '';
 
-    // Ordenar: primero vencidos / sin datos para priorizar recorrida
     const ordenados = [...data.puntos].sort((a, b) => (b.dias_antiguedad ?? 999) - (a.dias_antiguedad ?? 999));
 
     ordenados.forEach(p => {
