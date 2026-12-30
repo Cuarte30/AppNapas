@@ -23,7 +23,6 @@
     .btn-active { background: #f59e0b; color: #111827; }
     .btn-danger { background: #ef4444; color: white; }
     .btn-secondary { background: #475569; color: white; }
-    .btn-info { background: #38bdf8; color: #082f49; }
 
     #layout { display: flex; flex: 1; position: relative; overflow: hidden; }
     #sidebar {
@@ -54,8 +53,13 @@
       white-space: nowrap; text-shadow: 0 1px 2px #000;
     }
     .etiqueta-principal {
-      background: rgba(16, 185, 129, 0.85); color: #052e16; border: 1px solid #fff;
+      background: rgba(16, 185, 129, 0.88); color: #052e16; border: 1px solid #fff;
       font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 5px;
+    }
+    .etiqueta-pozo {
+      background: rgba(15, 23, 42, 0.85); color: #f8fafc; border: 1px solid #475569;
+      padding: 1px 5px; border-radius: 4px; font-size: 10.5px; font-weight: 600;
+      white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,0.6);
     }
 
     .modal-bg {
@@ -171,20 +175,27 @@
   </div>
 </div>
 
-<!-- MODAL EDITAR -->
+<!-- MODAL EDITAR FREATÍMETRO + MEDICIONES -->
 <div id="modal-editar" class="modal-bg">
-  <div class="modal">
+  <div class="modal modal-ancho">
     <h2>Editar Freatímetro</h2>
     <input type="hidden" id="e-fid" />
     <div class="field"><label>Nombre *</label><input id="e-nombre" /></div>
     <div class="field"><label>Establecimiento</label><input id="e-est" /></div>
     <div class="field"><label>Ambiente</label><select id="e-amb"><option>Loma</option><option>Media loma</option><option>Bajo</option></select></div>
     <div class="field"><label>Elevación terreno (m.s.n.m.)</label><input id="e-elev" type="number" step="0.01" /></div>
+
+    <hr style="margin:12px 0; border-color:#334155;">
+    <div style="font-size:12.5px; font-weight:600; color:#cbd5e1; margin-bottom:6px;">
+      Mediciones cargadas (editar fecha, profundidad o CE)
+    </div>
+    <div id="lista-mediciones-editar" style="max-height:175px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
+
     <div class="modal-actions" style="justify-content:space-between;">
-      <button class="btn btn-danger" onclick="borrarFreatimetro()">Eliminar</button>
+      <button class="btn btn-danger" onclick="borrarFreatimetro()">Eliminar pozo</button>
       <div>
         <button class="btn btn-secondary" onclick="cerrarModales()">Cancelar</button>
-        <button class="btn btn-primary" onclick="guardarEdicion()">Actualizar</button>
+        <button class="btn btn-primary" onclick="guardarEdicion()">Actualizar pozo</button>
       </div>
     </div>
   </div>
@@ -204,7 +215,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
   const satelite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri' });
-  const vial = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { attribution: 'CartoDB' });
+  const vial = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri' });
 
   const map = L.map('map', { center: [-32.3694, -62.3236], zoom: 10, layers: [satelite] });
 
@@ -212,16 +223,22 @@
   const capaCanales = L.layerGroup().addTo(map);
   const capaRadio = L.layerGroup().addTo(map);
   const capaOverlay = L.layerGroup().addTo(map);
-  const capaFlechas = L.layerGroup().addTo(map);
+  const capaFlechas = L.layerGroup();
   const capaPuntos = L.layerGroup().addTo(map);
+  const capaEtiquetasPozos = L.layerGroup().addTo(map);
 
   L.control.layers(
     { "Satélite": satelite, "Mapa Vial": vial },
-    { "Localidades": capaLocalidades, "Canales (IDECOR)": capaCanales, "Mapa de Calor": capaOverlay, "Flujo Subterráneo": capaFlechas }
+    {
+      "Localidades": capaLocalidades,
+      "Etiquetas Pozos": capaEtiquetasPozos,
+      "Canales (IDECOR)": capaCanales,
+      "Mapa de Calor": capaOverlay,
+      "Flujo Subterráneo": capaFlechas
+    }
   ).addTo(map);
 
-  // Localidades corregidas sobre la línea de la Ruta Provincial 2 y alrededores
-const localidades = [
+  const localidades = [
     { nombre: "Noetinger", lat: -32.3694, lon: -62.3236, principal: true },
     { nombre: "Chilibroste", lat: -32.331779, lon: -62.512312 },
     { nombre: "Cintra", lat: -32.2925, lon: -62.6258 },
@@ -246,7 +263,6 @@ const localidades = [
     L.marker([loc.lat, loc.lon], { icon, interactive: false }).addTo(capaLocalidades);
   });
 
-  // Cargar canales de IDECOR si existe canales_idecor.geojson
   fetch('/api/canales').then(r => r.json()).then(geo => {
     if (geo.features && geo.features.length > 0) {
       L.geoJSON(geo, { style: { color: '#38bdf8', weight: 2, opacity: 0.85 } }).addTo(capaCanales);
@@ -366,14 +382,67 @@ const localidades = [
     cargarMapa();
   }
 
-  function abrirModalEditar(id) {
+  async function abrirModalEditar(id) {
     const p = puntosCache[id];
     document.getElementById('e-fid').value = id;
     document.getElementById('e-nombre').value = p.nombre;
     document.getElementById('e-est').value = p.establecimiento;
     document.getElementById('e-amb').value = p.ambiente;
     document.getElementById('e-elev').value = p.elevacion_m;
+
+    const cont = document.getElementById('lista-mediciones-editar');
+    cont.innerHTML = '<span style="font-size:12px; color:#94a3b8;">Cargando mediciones...</span>';
     document.getElementById('modal-editar').style.display = 'flex';
+
+    const res = await fetch(`/api/freatimetros/${id}/historial`);
+    const data = await res.json();
+    const h = (data.historial || []).reverse();
+
+    if (h.length === 0) {
+      cont.innerHTML = '<span style="font-size:12px; color:#94a3b8;">Sin mediciones cargadas.</span>';
+      return;
+    }
+
+    cont.innerHTML = '';
+    h.forEach(m => {
+      const fila = document.createElement('div');
+      fila.style.cssText = 'display:grid; grid-template-columns: 1.2fr 0.7fr 0.6fr auto auto; gap:5px; align-items:center;';
+      fila.innerHTML = `
+        <input id="med-f-${m.id}" type="date" value="${m.fecha}" style="padding:5px; background:#0f172a; color:#fff; border:1px solid #475569; border-radius:4px; font-size:12px;" />
+        <input id="med-p-${m.id}" type="number" step="0.01" value="${m.prof_napa_m}" title="Profundidad (m)" style="padding:5px; background:#0f172a; color:#fff; border:1px solid #475569; border-radius:4px; font-size:12px;" />
+        <input id="med-c-${m.id}" type="number" step="0.01" value="${m.ce_dsm ?? ''}" placeholder="CE" title="Salinidad CE (dS/m)" style="padding:5px; background:#0f172a; color:#fff; border:1px solid #475569; border-radius:4px; font-size:12px;" />
+        <button class="btn btn-primary" style="padding:5px 8px; font-size:11px;" onclick="guardarMedicionEditada(${m.id}, ${id})" title="Guardar cambios">✔</button>
+        <button class="btn btn-danger" style="padding:5px 8px; font-size:11px;" onclick="borrarMedicion(${m.id}, ${id})" title="Eliminar lectura">🗑</button>
+      `;
+      cont.appendChild(fila);
+    });
+  }
+
+  async function guardarMedicionEditada(mid, fid) {
+    const fecha = document.getElementById(`med-f-${mid}`).value;
+    const prof = document.getElementById(`med-p-${mid}`).value;
+    const ce = document.getElementById(`med-c-${mid}`).value;
+    if (!fecha || !prof) return alert('Completá fecha y profundidad');
+
+    const res = await fetch(`/api/mediciones/${mid}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fecha_medicion: fecha,
+        prof_napa_m: parseFloat(prof),
+        ce_dsm: ce ? parseFloat(ce) : null,
+      })
+    });
+    if (!res.ok) return alert('Error al actualizar la medición');
+    cargarMapa();
+    abrirModalEditar(fid);
+  }
+
+  async function borrarMedicion(mid, fid) {
+    if (!confirm('¿Eliminar esta lectura?')) return;
+    await fetch(`/api/mediciones/${mid}`, { method: 'DELETE' });
+    cargarMapa();
+    abrirModalEditar(fid);
   }
 
   async function guardarEdicion() {
@@ -467,6 +536,7 @@ const localidades = [
     capaOverlay.clearLayers();
     capaFlechas.clearLayers();
     capaPuntos.clearLayers();
+    capaEtiquetasPozos.clearLayers();
     puntosCache = {};
 
     L.circle(data.centro, {
@@ -542,6 +612,15 @@ const localidades = [
       L.circleMarker([p.lat, p.lon], {
         radius: 8, color: colorBorde, weight: 3, fillColor, fillOpacity
       }).bindPopup(popup).addTo(capaPuntos);
+
+      const textoEtiqueta = p.prof_napa_m !== null ? `${p.nombre} · ${p.prof_napa_m} m` : p.nombre;
+      const iconEtiqueta = L.divIcon({
+        className: '',
+        html: `<div class="etiqueta-pozo">${textoEtiqueta}</div>`,
+        iconSize: null,
+        iconAnchor: [40, 26]
+      });
+      L.marker([p.lat, p.lon], { icon: iconEtiqueta, interactive: false }).addTo(capaEtiquetasPozos);
     });
 
     document.getElementById('kpi-frescos').textContent = frescos;
